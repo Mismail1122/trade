@@ -1258,6 +1258,56 @@ def api_toggle_auto():
         return {"ok": True, "auto_trade_enabled": paper_engine.auto_trade_enabled, "paper": _serialize_paper()}
 
 
+
+@app.get("/api/report")
+def api_report(symbol: str = "BTCUSDT", tf: str = "1h"):
+    symbol = symbol.upper()
+    if symbol not in ALLOWED_SYMBOLS:
+        symbol = DEFAULT_SYMBOL
+    if tf not in TIMEFRAMES:
+        tf = "1h"
+    snap = market_snapshot(symbol)
+    live_price = float(snap["price"])
+    LATEST_PRICES[symbol] = live_price
+    tf_limits = {"1m": 320, "5m": 320, "15m": 360, "1h": 450, "4h": 360, "1d": 260}
+    data = {}
+    for t_item in TIMEFRAMES:
+        df_t = candles(t_item, limit=tf_limits[t_item], symbol=symbol)
+        data[t_item] = analyze(df_t, live_price, tf=t_item)
+    mtf = build_mtf_levels(data, live_price)
+    active = data[tf]
+    plan_15m = trade_plan(data["15m"])
+    with STATE_LOCK:
+        paper_data = _serialize_paper()
+    return {
+        "symbol": symbol,
+        "tf": tf,
+        "price": live_price,
+        "bias": active["bias"],
+        "structure": active["structure"],
+        "ema20": active["ema20"],
+        "ema50": active["ema50"],
+        "atr": active["atr"],
+        "sweep_high": active["sweep_high"],
+        "sweep_low": active["sweep_low"],
+        "mtf_bias": {t: data[t]["bias"] for t in TIMEFRAMES},
+        "plan_15m": plan_15m,
+        "supports": [z for z in mtf if z["kind"] == "Support"][:4],
+        "resistances": [z for z in mtf if z["kind"] == "Resistance"][:4],
+        "bsl": active["bsl"][:3],
+        "ssl": active["ssl"][:3],
+        "paper_summary": {
+            "equity": paper_data["equity"],
+            "available_funds": paper_data["available_funds"],
+            "unrealized_pnl": paper_data["unrealized_pnl"],
+            "realized_pnl": paper_data["realized_pnl"],
+            "open_positions": len(paper_data["positions"]),
+            "pending_orders": len(paper_data["pending_orders"]),
+        },
+        "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
 @app.post("/api/paper/reset")
 def api_reset():
     with STATE_LOCK:
@@ -1375,6 +1425,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .field { margin-bottom: 10px; }
   .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-weight: 700; }
   .field input, .field select { width: 100%; padding: 9px; background: #1a283b; color: #fff; border: 1px solid #324866; border-radius: 7px; font-size: 14px; }
+  .opt-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: var(--card2); border: 1px solid var(--border);
+    border-radius: 7px; padding: 6px 8px; font-size: 11px; font-weight: 700; cursor: pointer;
+    user-select: none;
+  }
+  .opt-chip input { accent-color: var(--blue); cursor: pointer; }
 </style>
 </head>
 <body>
@@ -1405,6 +1462,17 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <button class="btn-sell" onclick="openTradeModal('SELL')">+ SELL</button>
   <button id="auto-btn" class="btn-auto-on" onclick="toggleAuto()">Auto 15m: ON</button>
   <button onclick="loadMarket()">↻</button>
+</div>
+
+<div class="controls" id="layer-toolbar" style="border-top:1px solid #1e2d40; background:#0e1622; flex-wrap:wrap;">
+  <label class="opt-chip"><input type="checkbox" id="chk-emas" checked onchange="applyLayerToggles()" /> EMAs</label>
+  <label class="opt-chip"><input type="checkbox" id="chk-alert" checked onchange="applyLayerToggles()" /> Alert</label>
+  <label class="opt-chip"><input type="checkbox" id="chk-liq" checked onchange="applyLayerToggles()" /> BSL/SSL</label>
+  <label class="opt-chip"><input type="checkbox" id="chk-sr" checked onchange="applyLayerToggles()" /> S/R</label>
+  <label class="opt-chip"><input type="checkbox" id="chk-auto15" checked onchange="toggleAutoFromChk(this)" /> Auto 15m</label>
+  <button onclick="resetChartView()">Reset</button>
+  <button onclick="openReportModal()">Report</button>
+  <button onclick="exportChartPng()">PNG</button>
 </div>
 
 <div class="section active" id="tab-chart">
@@ -1581,13 +1649,14 @@ function renderAll(d) {
   const autoOn = d.paper.auto_trade_enabled;
   autoBtn.innerText = `Auto 15m: ${autoOn ? 'ON' : 'OFF'}`;
   autoBtn.className = autoOn ? 'btn-auto-on' : '';
+  const chkAuto = document.getElementById('chk-auto15');
+  if (chkAuto) chkAuto.checked = Boolean(autoOn);
 
   candleSeries.setData(d.candles);
   ema20Series.setData(d.ema20_line);
   ema50Series.setData(d.ema50_line);
 
-  priceLines.forEach(pl => candleSeries.removePriceLine(pl));
-  priceLines = [];
+  applyLayerToggles();
 
   (d.resistances || []).forEach(z => {
     priceLines.push(candleSeries.createPriceLine({
@@ -1807,10 +1876,136 @@ async function resetAccount() {
 }
 
 
+
+let liqLines = [];
+let lastReportObj = null;
+
+function toggleAutoFromChk(el) {
+  if (!latestData || Boolean(latestData.paper.auto_trade_enabled) !== el.checked) {
+    toggleAuto();
+  }
+}
+
+function applyLayerToggles() {
+  if (!latestData) return;
+  const showEmas = document.getElementById('chk-emas')?.checked ?? true;
+  const showAlert = document.getElementById('chk-alert')?.checked ?? true;
+  const showLiq = document.getElementById('chk-liq')?.checked ?? true;
+  const showSr = document.getElementById('chk-sr')?.checked ?? true;
+
+  document.getElementById('alert-banner').style.display = showAlert ? 'block' : 'none';
+  ema20Series.applyOptions({ visible: showEmas });
+  ema50Series.applyOptions({ visible: showEmas });
+
+  priceLines.forEach(pl => candleSeries.removePriceLine(pl));
+  priceLines = [];
+  liqLines.forEach(pl => candleSeries.removePriceLine(pl));
+  liqLines = [];
+
+  if (showSr) {
+    (latestData.resistances || []).forEach(z => {
+      priceLines.push(candleSeries.createPriceLine({
+        price: z.mid, color: '#ff5c72', lineWidth: 1, lineStyle: 2,
+        axisLabelVisible: true, title: `R ${z.grade} (${z.tf_label})`
+      }));
+    });
+    (latestData.supports || []).forEach(z => {
+      priceLines.push(candleSeries.createPriceLine({
+        price: z.mid, color: '#18c28d', lineWidth: 1, lineStyle: 2,
+        axisLabelVisible: true, title: `S ${z.grade} (${z.tf_label})`
+      }));
+    });
+  }
+
+  if (showLiq) {
+    (latestData.bsl || []).forEach(b => {
+      liqLines.push(candleSeries.createPriceLine({
+        price: b.mid, color: '#a855f7', lineWidth: 1, lineStyle: 3,
+        axisLabelVisible: true, title: `BSL (${b.touches})`
+      }));
+    });
+    (latestData.ssl || []).forEach(s => {
+      liqLines.push(candleSeries.createPriceLine({
+        price: s.mid, color: '#22d3ee', lineWidth: 1, lineStyle: 3,
+        axisLabelVisible: true, title: `SSL (${s.touches})`
+      }));
+    });
+  }
+}
+
+function resetChartView() {
+  if (chart && chart.timeScale) {
+    chart.timeScale().resetTimeScale();
+  }
+  loadMarket();
+}
+
+function exportChartPng() {
+  if (!chart || typeof chart.takeScreenshot !== 'function') {
+    alert('Screenshot not supported in this browser.');
+    return;
+  }
+  const canvas = chart.takeScreenshot();
+  const link = document.createElement('a');
+  const sym = document.getElementById('sym-select').value;
+  const tf = document.getElementById('tf-select').value;
+  link.download = `${sym}_${tf}_chart.png`;
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+}
+
+async function openReportModal() {
+  const sym = document.getElementById('sym-select').value;
+  const tf = document.getElementById('tf-select').value;
+  document.getElementById('report-pre').innerText = 'Generating report...';
+  document.getElementById('report-modal').classList.add('open');
+  try {
+    const res = await fetch(`/api/report?symbol=${sym}&tf=${tf}`);
+    const data = await res.json();
+    lastReportObj = data;
+    document.getElementById('report-pre').innerText = JSON.stringify(data, null, 2);
+  } catch (e) {
+    document.getElementById('report-pre').innerText = 'Error: ' + e.message;
+  }
+}
+
+function closeReportModal() {
+  document.getElementById('report-modal').classList.remove('open');
+}
+
+function copyReportText() {
+  const txt = document.getElementById('report-pre').innerText;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(() => alert('Report copied'));
+  }
+}
+
+function downloadReportJson() {
+  if (!lastReportObj) return;
+  const blob = new Blob([JSON.stringify(lastReportObj, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${lastReportObj.symbol}_${lastReportObj.tf}_report.json`;
+  a.click();
+}
+
 initChart();
 loadMarket();
 setInterval(loadMarket, 20000);
 </script>
+<div class="modal-bg" id="report-modal">
+  <div class="modal" style="max-width:440px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <h3 style="font-size:15px;">Market & Paper Report</h3>
+      <button onclick="closeReportModal()" style="padding:4px 8px;">✕</button>
+    </div>
+    <pre id="report-pre" style="background:#0b111a; border:1px solid #25364d; border-radius:8px; padding:10px; font-size:11px; max-height:320px; overflow:auto; white-space:pre-wrap;"></pre>
+    <div style="display:flex; gap:8px; margin-top:10px;">
+      <button onclick="copyReportText()" style="flex:1;">Copy</button>
+      <button class="btn-buy" onclick="downloadReportJson()" style="flex:1;">Download JSON</button>
+    </div>
+  </div>
+</div>
 </body>
 </html>
 """
