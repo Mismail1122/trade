@@ -1,5 +1,5 @@
 """
-BTC AI Level Detector v4.38 Web + Paper Trading Demo
+AI Level Detector v4.38 Web + Paper Trading Demo (5m Auto Trade)
 Mobile-responsive web app built with FastAPI + Lightweight Charts.
 Deployable on GitHub + Railway.
 """
@@ -22,7 +22,7 @@ from pydantic import BaseModel
 API = "https://fapi.binance.com"
 DEFAULT_SYMBOL = "BTCUSDT"
 ALLOWED_SYMBOLS = ("BTCUSDT", "ETHUSDT", "AVAXUSDT", "XAUUSDT")
-AUTO_TRADE_SYMBOLS = ("BTCUSDT", "ETHUSDT", "AVAXUSDT")
+AUTO_TRADE_SYMBOLS = ("BTCUSDT", "ETHUSDT", "AVAXUSDT", "XAUUSDT")
 TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1d"]
 
 AUTO_TRADE_NOTIONAL_USD = 1000.0
@@ -1038,7 +1038,7 @@ class PaperTradingEngine:
 
 paper_engine = PaperTradingEngine()
 LATEST_PRICES = {}
-LAST_BANNER = "AUTO-TRADE (5m $1000 @ 20x): Watching BTCUSDT, ETHUSDT, AVAXUSDT..."
+LAST_BANNER = "AUTO-TRADE (5m $1000 @ 20x): Watching BTCUSDT, ETHUSDT, AVAXUSDT, XAUUSDT..."
 
 app = FastAPI(title="AI Level Detector v4.38 Web")
 app.add_middleware(
