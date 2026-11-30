@@ -129,7 +129,6 @@ def _spot_klines(symbol, tf, limit=300):
                 return d
         except Exception:
             continue
-    # Fallback synthetic candles from current price if external kline endpoints are restricted
     px = _spot_price(symbol)
     sec = TF_TO_SECONDS.get(tf, 3600)
     n = min(120, max(30, int(limit)))
@@ -583,41 +582,83 @@ def trade_plan(a):
     if a["bias"] == "BEARISH" and a["resistances"]:
         z = a["resistances"][0]
         lo, hi = z["low"] - 0.12 * atr, z["high"] + 0.12 * atr
+        entry = (lo + hi) / 2
         reject = float(bar.high) >= lo and float(bar.close) < float(bar.open) and float(bar.close) < z["mid"]
         if lo <= p <= hi and reject:
-            entry = (lo + hi) / 2
             sl = hi + 0.45 * atr
             risk = sl - entry
             return {
                 "side": "SHORT", "status": "CONFIRMED REJECTION (rule-based)", "entry": [lo, hi],
+                "plan_price": entry,
                 "sl": sl, "tps": [entry - risk, entry - 1.5 * risk, entry - 2 * risk, entry - 3 * risk],
                 "note": "Bearish trend + closed-candle rejection at nearest resistance.",
             }
         return {
-            "side": "SHORT WATCH", "status": "WAIT FOR RETEST", "entry": [lo, hi], "sl": None, "tps": [],
+            "side": "SHORT WATCH", "status": "WAIT FOR RETEST", "entry": [lo, hi],
+            "plan_price": entry, "sl": None, "tps": [],
             "note": "Wait for price to revisit resistance and print a confirmed bearish rejection.",
         }
     if a["bias"] == "BULLISH" and a["supports"]:
         z = a["supports"][0]
         lo, hi = z["low"] - 0.12 * atr, z["high"] + 0.12 * atr
+        entry = (lo + hi) / 2
         reject = float(bar.low) <= hi and float(bar.close) > float(bar.open) and float(bar.close) > z["mid"]
         if lo <= p <= hi and reject:
-            entry = (lo + hi) / 2
             sl = lo - 0.45 * atr
             risk = entry - sl
             return {
                 "side": "LONG", "status": "CONFIRMED REJECTION (rule-based)", "entry": [lo, hi],
+                "plan_price": entry,
                 "sl": sl, "tps": [entry + risk, entry + 1.5 * risk, entry + 2 * risk, entry + 3 * risk],
                 "note": "Bullish trend + closed-candle rejection at nearest support.",
             }
         return {
-            "side": "LONG WATCH", "status": "WAIT FOR RETEST", "entry": [lo, hi], "sl": None, "tps": [],
+            "side": "LONG WATCH", "status": "WAIT FOR RETEST", "entry": [lo, hi],
+            "plan_price": entry, "sl": None, "tps": [],
             "note": "Wait for price to revisit support and print a confirmed bullish rejection.",
         }
     return {
-        "side": "WAIT", "status": "NO SETUP", "entry": None, "sl": None, "tps": [],
+        "side": "WAIT", "status": "NO SETUP", "entry": None, "plan_price": None, "sl": None, "tps": [],
         "note": "Mixed trend or no nearby zone. No forced trade.",
     }
+
+
+def build_ls_plan_lines(p15, active=None):
+    """
+    Exact same logic as trade_plan() / auto-buy setup:
+    - Where auto-buy/plan targets LONG (BULLISH + nearest support), returns long_line.
+    - Where auto-buy/plan targets SHORT (BEARISH + nearest resistance), returns short_line.
+    """
+    long_line = None
+    short_line = None
+
+    for src_name, src in (("15m", p15), ("active", active)):
+        if not src or src.get("df") is None or len(src["df"]) < 5:
+            continue
+        plan = trade_plan(src)
+        side = plan.get("side", "")
+        price = plan.get("plan_price")
+        if price is None and plan.get("entry"):
+            price = float(sum(plan["entry"]) / 2.0)
+        if price is not None:
+            if "LONG" in side and long_line is None:
+                long_line = {
+                    "price": float(price),
+                    "entry": plan.get("entry"),
+                    "status": plan.get("status"),
+                    "source": src_name,
+                    "label": f"LONG PLAN ({src_name})",
+                }
+            elif "SHORT" in side and short_line is None:
+                short_line = {
+                    "price": float(price),
+                    "entry": plan.get("entry"),
+                    "status": plan.get("status"),
+                    "source": src_name,
+                    "label": f"SHORT PLAN ({src_name})",
+                }
+
+    return {"long": long_line, "short": short_line}
 
 
 def evaluate_15m_auto_signal(sym, p15):
@@ -1110,6 +1151,7 @@ def api_market(symbol: str = "BTCUSDT", tf: str = "1h"):
     mtf = build_mtf_levels(data, live_price)
     active = data[tf]
     plan_15m = trade_plan(data["15m"])
+    ls_lines = build_ls_plan_lines(data["15m"], active)
 
     chart_df = active["df"].tail(220).copy()
     chart_candles = []
@@ -1163,6 +1205,7 @@ def api_market(symbol: str = "BTCUSDT", tf: str = "1h"):
         "bsl": active["bsl"][:2],
         "ssl": active["ssl"][:2],
         "plan_15m": plan_15m,
+        "ls_lines": ls_lines,
         "candles": chart_candles,
         "ema20_line": ema20_pts,
         "ema50_line": ema50_pts,
@@ -1258,7 +1301,6 @@ def api_toggle_auto():
         return {"ok": True, "auto_trade_enabled": paper_engine.auto_trade_enabled, "paper": _serialize_paper()}
 
 
-
 @app.get("/api/report")
 def api_report(symbol: str = "BTCUSDT", tf: str = "1h"):
     symbol = symbol.upper()
@@ -1319,14 +1361,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyBjbGFzcz0ibG9nby1zdmciIHdpZHRoPSIyNiIgaGVpZ2h0PSIyNiIgdmlld0JveD0iMCAwIDMyIDMyIiBmaWxsPSJub25lIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIGFyaWEtbGFiZWw9IkFJIExldmVsIERldGVjdG9yIExvZ28iPjxyZWN0IHg9IjEuNSIgeT0iMS41IiB3aWR0aD0iMjkiIGhlaWdodD0iMjkiIHJ4PSI4IiBmaWxsPSIjMTMyMjM2IiBzdHJva2U9IiMzOGJkZjgiIHN0cm9rZS13aWR0aD0iMS42Ii8+PGxpbmUgeDE9IjkiIHkxPSI3IiB4Mj0iOSIgeTI9IjI0IiBzdHJva2U9IiMxOGMyOGQiIHN0cm9rZS13aWR0aD0iMS40IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cmVjdCB4PSI2LjUiIHk9IjExIiB3aWR0aD0iNSIgaGVpZ2h0PSI4IiByeD0iMS4yIiBmaWxsPSIjMThjMjhkIi8+PGxpbmUgeDE9IjE2IiB5MT0iOCIgeDI9IjE2IiB5Mj0iMjUiIHN0cm9rZT0iI2ZmNWM3MiIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxyZWN0IHg9IjEzLjUiIHk9IjEyIiB3aWR0aD0iNSIgaGVpZ2h0PSI4IiByeD0iMS4yIiBmaWxsPSIjZmY1YzcyIi8+PGNpcmNsZSBjeD0iMjMiIGN5PSIxMCIgcj0iMy4yIiBmaWxsPSIjZmZkMTY2IiBzdHJva2U9IiMwZjE3MjMiIHN0cm9rZS13aWR0aD0iMS4yIi8+PHBhdGggZD0iTTYgMjUuNUgyNiIgc3Ryb2tlPSIjMzhiZGY4IiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtZGFzaGFycmF5PSIyIDIiLz48L3N2Zz4=" />
-<link rel="apple-touch-icon" sizes="192x192" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAYAAABS3GwHAAADi0lEQVR4nO3au3FUURBFUXLAwSYIimCwCYA8CAmHDMgGT5QMHD6FBqnn9sxexvKu0a90do2jV++/fH+AqlenD4CTBECaAEgTAGkCIE0ApAmAtH8G8PrtO7hZAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0u4+gDdfP//m9E3sIQDSBECaABjx8O3j8RueQgA82+PYn+r0rb8SAP/tkuFvDUEAXOw5w98WggC4yEuOf0MEAlju4cOn3xy7ZWD8pyMQwHJbApgc/8kIBLDchgCuMf5TEQhgOQHMEsBypwO45vhPRCCA5QQwSwDLnQzgxPivHYEAlhPALAEsJ4BZAlhOALMEsJwAZglguVMBnBz/NSMQwHJ+AWYJYDkBzBLAcgKYJYDlBDBLAMsJYJYAlvO/QLMEsJwAZt1kAH8a9Us4PfaNAVw7gmt/mwAEIAABCGBDBCe+SwACWBHBqW8SgACOR3DyewQggMtvupPxPxKAAP7/thse/k8COBDAn0b9Em4hhNODF4AArhbF6RueQgACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSLvJAC5xcuh/I4A9BHCAAPYQwAEC2EMABwhgDwEcIIA9BHCAAPYQwAEC2EMAyxn6LAEsJ4BZAlhOALMEsJwAZglgOQHMEsByApglgOUEMEsAywlglgCWE8AsASwngFkCWE4AswSwnABmCWA5AcwSwHICmCWA5QQwSwDLCWCWAJYTwCwBLCeAWXcfwK0TwCwBLCeAWQJYTgCzBLCcAGYJYDkBzBIAaQIgTQCkCYC0mwng0ju8v+/3ArixP5j3AhCA9wIQgPcCgCUEQJoASBMAaQIgTQCkCYA0AZAmANIEQJoASBMAaQIgTQCkCYA0AZAmANIEQJoASBMAaQIgTQCkCYA0AZAmANIEQJoASHt2AHDPBECaAEgTAGkCIE0ApAmANAGQ9gPpxlPfbnvFJwAAAABJRU5ErkJggg==" />
 <meta name="theme-color" content="#0f1723" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="apple-mobile-web-app-title" content="AI Level Detector" />
-<link rel="manifest" href="/manifest.json" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>AI Level Detector v4.38 — Mobile Web</title>
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
@@ -1437,7 +1472,18 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <body>
 
 <div class="topbar">
-  <div class="brand-wrap"><svg class="logo-svg" width="26" height="26" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="AI Level Detector Logo"><rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="#132236" stroke="#38bdf8" stroke-width="1.6"/><line x1="9" y1="7" x2="9" y2="24" stroke="#18c28d" stroke-width="1.4" stroke-linecap="round"/><rect x="6.5" y="11" width="5" height="8" rx="1.2" fill="#18c28d"/><line x1="16" y1="8" x2="16" y2="25" stroke="#ff5c72" stroke-width="1.4" stroke-linecap="round"/><rect x="13.5" y="12" width="5" height="8" rx="1.2" fill="#ff5c72"/><circle cx="23" cy="10" r="3.2" fill="#ffd166" stroke="#0f1723" stroke-width="1.2"/><path d="M6 25.5H26" stroke="#38bdf8" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="2 2"/></svg><div class="brand">AI LEVEL DETECTOR <span>v4.38 WEB</span></div></div>
+  <div class="brand-wrap">
+    <svg class="logo-svg" width="26" height="26" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="AI Level Detector Logo">
+      <rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="#132236" stroke="#38bdf8" stroke-width="1.6"/>
+      <line x1="9" y1="7" x2="9" y2="24" stroke="#18c28d" stroke-width="1.4" stroke-linecap="round"/>
+      <rect x="6.5" y="11" width="5" height="8" rx="1.2" fill="#18c28d"/>
+      <line x1="16" y1="8" x2="16" y2="25" stroke="#ff5c72" stroke-width="1.4" stroke-linecap="round"/>
+      <rect x="13.5" y="12" width="5" height="8" rx="1.2" fill="#ff5c72"/>
+      <circle cx="23" cy="10" r="3.2" fill="#ffd166" stroke="#0f1723" stroke-width="1.2"/>
+      <path d="M6 25.5H26" stroke="#38bdf8" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="2 2"/>
+    </svg>
+    <div class="brand">AI LEVEL DETECTOR <span>v4.38 WEB</span></div>
+  </div>
   <div class="live-price" id="live-price">BTCUSDT: —</div>
 </div>
 
@@ -1469,6 +1515,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <label class="opt-chip"><input type="checkbox" id="chk-alert" checked onchange="applyLayerToggles()" /> Alert</label>
   <label class="opt-chip"><input type="checkbox" id="chk-liq" checked onchange="applyLayerToggles()" /> BSL/SSL</label>
   <label class="opt-chip"><input type="checkbox" id="chk-sr" checked onchange="applyLayerToggles()" /> S/R</label>
+  <label class="opt-chip"><input type="checkbox" id="chk-ls" checked onchange="applyLayerToggles()" /> L/S</label>
   <label class="opt-chip"><input type="checkbox" id="chk-auto15" checked onchange="toggleAutoFromChk(this)" /> Auto 15m</label>
   <button onclick="resetChartView()">Reset</button>
   <button onclick="openReportModal()">Report</button>
@@ -1585,10 +1632,27 @@ HTML_PAGE = r"""<!DOCTYPE html>
   </div>
 </div>
 
+<div class="modal-bg" id="report-modal">
+  <div class="modal" style="max-width:440px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <h3 style="font-size:15px;">Market & Paper Report</h3>
+      <button onclick="closeReportModal()" style="padding:4px 8px;">✕</button>
+    </div>
+    <pre id="report-pre" style="background:#0b111a; border:1px solid #25364d; border-radius:8px; padding:10px; font-size:11px; max-height:320px; overflow:auto; white-space:pre-wrap;"></pre>
+    <div style="display:flex; gap:8px; margin-top:10px;">
+      <button onclick="copyReportText()" style="flex:1;">Copy</button>
+      <button class="btn-buy" onclick="downloadReportJson()" style="flex:1;">Download JSON</button>
+    </div>
+  </div>
+</div>
+
 <script>
 let chart, candleSeries, ema20Series, ema50Series;
 let priceLines = [];
+let liqLines = [];
+let lsLines = [];
 let latestData = null;
+let lastReportObj = null;
 
 function initChart() {
   const container = document.getElementById('chart-wrap');
@@ -1658,25 +1722,16 @@ function renderAll(d) {
 
   applyLayerToggles();
 
-  (d.resistances || []).forEach(z => {
-    priceLines.push(candleSeries.createPriceLine({
-      price: z.mid, color: '#ff5c72', lineWidth: 1, lineStyle: 2,
-      axisLabelVisible: true, title: `R ${z.grade} (${z.tf_label})`
-    }));
-  });
-  (d.supports || []).forEach(z => {
-    priceLines.push(candleSeries.createPriceLine({
-      price: z.mid, color: '#18c28d', lineWidth: 1, lineStyle: 2,
-      axisLabelVisible: true, title: `S ${z.grade} (${z.tf_label})`
-    }));
-  });
-
   const p = d.plan_15m;
   const sideCls = p.side.includes('LONG') ? 'bull' : (p.side.includes('SHORT') ? 'bear' : 'warn');
   let planHtml = `<div class="${sideCls}" style="font-size:13px;">${p.side} • ${p.status}</div>`;
   if (p.entry) planHtml += `<div>Trigger Zone: <b>${fmt(p.entry[0])} – ${fmt(p.entry[1])}</b></div>`;
   if (p.sl) planHtml += `<div class="bear">Stop Loss: ${fmt(p.sl)}</div>`;
   if (p.tps && p.tps.length) planHtml += `<div class="bull">Targets: ${p.tps.slice(0,3).map(fmt).join(' / ')}</div>`;
+  if (d.ls_lines) {
+    if (d.ls_lines.long) planHtml += `<div class="bull">Planned LONG Line: <b>${fmt(d.ls_lines.long.price)}</b> (${d.ls_lines.long.source})</div>`;
+    if (d.ls_lines.short) planHtml += `<div class="bear">Planned SHORT Line: <b>${fmt(d.ls_lines.short.price)}</b> (${d.ls_lines.short.source})</div>`;
+  }
   planHtml += `<div style="color:var(--muted); margin-top:4px;">${p.note}</div>`;
   document.getElementById('plan-box').innerHTML = planHtml;
 
@@ -1875,11 +1930,6 @@ async function resetAccount() {
   if (res.ok) renderPaper(out.paper);
 }
 
-
-
-let liqLines = [];
-let lastReportObj = null;
-
 function toggleAutoFromChk(el) {
   if (!latestData || Boolean(latestData.paper.auto_trade_enabled) !== el.checked) {
     toggleAuto();
@@ -1892,6 +1942,7 @@ function applyLayerToggles() {
   const showAlert = document.getElementById('chk-alert')?.checked ?? true;
   const showLiq = document.getElementById('chk-liq')?.checked ?? true;
   const showSr = document.getElementById('chk-sr')?.checked ?? true;
+  const showLs = document.getElementById('chk-ls')?.checked ?? true;
 
   document.getElementById('alert-banner').style.display = showAlert ? 'block' : 'none';
   ema20Series.applyOptions({ visible: showEmas });
@@ -1901,6 +1952,8 @@ function applyLayerToggles() {
   priceLines = [];
   liqLines.forEach(pl => candleSeries.removePriceLine(pl));
   liqLines = [];
+  lsLines.forEach(pl => candleSeries.removePriceLine(pl));
+  lsLines = [];
 
   if (showSr) {
     (latestData.resistances || []).forEach(z => {
@@ -1930,6 +1983,29 @@ function applyLayerToggles() {
         axisLabelVisible: true, title: `SSL (${s.touches})`
       }));
     });
+  }
+
+  if (showLs && latestData.ls_lines) {
+    if (latestData.ls_lines.long && Number.isFinite(Number(latestData.ls_lines.long.price))) {
+      lsLines.push(candleSeries.createPriceLine({
+        price: Number(latestData.ls_lines.long.price),
+        color: '#18c28d',
+        lineWidth: 2,
+        lineStyle: 0,
+        axisLabelVisible: true,
+        title: latestData.ls_lines.long.label || 'LONG PLAN'
+      }));
+    }
+    if (latestData.ls_lines.short && Number.isFinite(Number(latestData.ls_lines.short.price))) {
+      lsLines.push(candleSeries.createPriceLine({
+        price: Number(latestData.ls_lines.short.price),
+        color: '#ff5c72',
+        lineWidth: 2,
+        lineStyle: 0,
+        axisLabelVisible: true,
+        title: latestData.ls_lines.short.label || 'SHORT PLAN'
+      }));
+    }
   }
 }
 
@@ -1993,52 +2069,9 @@ initChart();
 loadMarket();
 setInterval(loadMarket, 20000);
 </script>
-<div class="modal-bg" id="report-modal">
-  <div class="modal" style="max-width:440px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <h3 style="font-size:15px;">Market & Paper Report</h3>
-      <button onclick="closeReportModal()" style="padding:4px 8px;">✕</button>
-    </div>
-    <pre id="report-pre" style="background:#0b111a; border:1px solid #25364d; border-radius:8px; padding:10px; font-size:11px; max-height:320px; overflow:auto; white-space:pre-wrap;"></pre>
-    <div style="display:flex; gap:8px; margin-top:10px;">
-      <button onclick="copyReportText()" style="flex:1;">Copy</button>
-      <button class="btn-buy" onclick="downloadReportJson()" style="flex:1;">Download JSON</button>
-    </div>
-  </div>
-</div>
 </body>
 </html>
 """
-
-
-
-@app.get("/manifest.json")
-def pwa_manifest():
-    return {
-        "name": "AI Level Detector v4.38",
-        "short_name": "AI Level",
-        "id": "/",
-        "start_url": "/",
-        "scope": "/",
-        "display": "standalone",
-        "orientation": "portrait",
-        "background_color": "#0b111a",
-        "theme_color": "#0f1723",
-        "icons": [
-            {
-                "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAYAAABS3GwHAAADi0lEQVR4nO3au3FUURBFUXLAwSYIimCwCYA8CAmHDMgGT5QMHD6FBqnn9sxexvKu0a90do2jV++/fH+AqlenD4CTBECaAEgTAGkCIE0ApAmAtH8G8PrtO7hZAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0u4+gDdfP//m9E3sIQDSBECaABjx8O3j8RueQgA82+PYn+r0rb8SAP/tkuFvDUEAXOw5w98WggC4yEuOf0MEAlju4cOn3xy7ZWD8pyMQwHJbApgc/8kIBLDchgCuMf5TEQhgOQHMEsBypwO45vhPRCCA5QQwSwDLnQzgxPivHYEAlhPALAEsJ4BZAlhOALMEsJwAZglguVMBnBz/NSMQwHJ+AWYJYDkBzBLAcgKYJYDlBDBLAMsJYJYAlvO/QLMEsJwAZt1kAH8a9Us4PfaNAVw7gmt/mwAEIAABCGBDBCe+SwACWBHBqW8SgACOR3DyewQggMtvupPxPxKAAP7/thse/k8COBDAn0b9Em4hhNODF4AArhbF6RueQgACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSBOAANIEIIA0AQggTQACSLvJAC5xcuh/I4A9BHCAAPYQwAEC2EMABwhgDwEcIIA9BHCAAPYQwAEC2EMAyxn6LAEsJ4BZAlhOALMEsJwAZglgOQHMEsByApglgOUEMEsAywlglgCWE8AsASwngFkCWE4AswSwnABmCWA5AcwSwHICmCWA5QQwSwDLCWCWAJYTwCwBLCeAWXcfwK0TwCwBLCeAWQJYTgCzBLCcAGYJYDkBzBIAaQIgTQCkCYC0mwng0ju8v+/3ArixP5j3AhCA9wIQgPcCgCUEQJoASBMAaQIgTQCkCYA0AZAmANIEQJoASBMAaQIgTQCkCYA0AZAmANIEQJoASBMAaQIgTQCkCYA0AZAmANIEQJoASHt2AHDPBECaAEgTAGkCIE0ApAmANAGQ9gPpxlPfbnvFJwAAAABJRU5ErkJggg==",
-                "sizes": "192x192",
-                "type": "image/png",
-                "purpose": "any maskable"
-            },
-            {
-                "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAYAAAD0eNT6AAATrUlEQVR4nO3WsbFEWRFEwfUBBRkjCIxBxgD8wCQUPMAbtN0gkFF2en717Uoh5TfTV6jzy1/++Z9fAYAuv6R/AADw8wQAABQSAABQSAAAQCEBAACFBAAAFBIAAFBIAABAIQEAAIUEAAAUEgAAUEgAAEAhAQAAhQQAABQSAABQSAAAQCEBAACFBAAAFBIAAFBIAABAoa8EwB/+9GcAYIgAAIBCAgAACgkAACgkAACgkAAAgEICAAAKCQAAKCQAAKCQAACAQgIAAAoJAAAoJAAAoJAAAIBCAgAACgkAACgkAACgkAAAgEICAAAKCQAAKCQAAKCQAACAQgIAAAoJAAAoJAAAoJAAAIBCAgAACgkAACgkAACgkAAAgEICAAAKCQAAKCQAAKCQAACAQgIAAAoJAAAoJAAAoJAAAIBCAgAACgkAACgkAACgkAAAgEICAAAKCQAAKCQAAKCQAACAQgIAAAoJAAAoJAAAoJAAAIBCAgAACgkAACgkAACgkAAAgEICAAAKCQAAKCQAAKCQAACAQgIAAAoJAAAoJAAAoJAAAIBCAgAACgkAACgkAACgkAAAgEICAAAKCQAAKCQAAKCQAACAQgIAAAoJAAAoJAAAoJAAAIBCAgAACgkAACgkAACgkAAAgEICAAAKCQAAKCQAAKCQAGDcH//1j98t/dsBWggAxgkAgP0EAOMEAMB+AoBxAgBgPwHAOAEAsJ8AYJwAANhPADBOAADsJwAYJwAA9hMAjBMAcN+v//5b/DfwGQHAOAEAb/vvuE9J/xf+PwHAOAEA75kcfTHwBgHAOAEAb/iJ0RcDewkAxgkA2Cs5+mJgFwHAOAEA+6RHXgjsIwAYJwBgl/Swi4CdBADjBADskB5zIbCbAGCcAIC89ICLgP0EAOMEAOSkR1sIvEMAME4AQEZ6qEXAWwQA4wQA/Lz0QIuA9wgAxgmAbr/+9e+/W/q3vyo9zCLgTQKAcQKgmwD44XsvGGUR8CYBwDgB0E0A/OCtF4yxCHiXAGCcAOgmAH7ozgtGOC39Bq8TAIwTAN0EwA/ceMH4bpF+i5cJAMYJgG4C4Mv3XTC626Tf5FUCgHECoJsA+PJ9FwzuNuk3eZUAYJwA6CYAvnjbBWO7VfptXiQAGCcAugmAL911wchul36j1wgAxgmAbgLgS3ddMLDbpd/oNQKAcQKgmwD4wk0XjOsr0m/1EgHAOAHQTQAM33PBqL4m/WavEACMEwDdBMDwPRcM6mvSb/YKAcA4AdBNAAzecsGYvir9di8QAIwTAN0EwOAtFwzpq9Jv9wIBwDgB0E0ADN5ywZC+Kv12LxAAjBMA3QTA0B0XjOjr0m+4nQBgnADoJgCG7rhgQF+XfsPtBADjBEA3ATB0xwUD+rr0G24nABgnALoJgIEbLhjPK9JvuZkAYJwA6CYABm64YDivSL/lZgKAcQKgmwAYuOGC4bwi/ZabCQDGCYBuAuDD+y0YzWvSb7qVAGCcAOgmAD6834LBvCb9plsJAMYJgG4C4MP7LRjMa9JvupUAYJwA6CYAPrzfgsG8Jv2mWwkAxgmAbgLgw/stGMxr0m+6lQBgnADoJgA+vN+Cwbwm/aZbCQDGCYBuAuDD+y0YzGvSb7qVAGCcAOgmAD6834LBvCb9plsJAMYJgG4C4MP7LRjMa9JvupUAYJwA6CYAPrjdgrG8Kv22GwkAxgmAbgLgw/stGMtr0m+6lQBgnADoJgA+vN+Cwbwm/aZbCQDGCYBuAuDD+y0YzGvSb7qVAGCcAOgmAD6834LBvCb9plsJAMYJgG4C4MP7LRjMa9JvupUAYJwA6CYAPrzfgsG8Jv2mWwkAxgmAbgLgw/stGMxr0m+6lQBgnADoJgA+vN+Cwbwm/aZbCQDGCYBuAuDD+y0YzGvSb7qVAGCcAOgmAAZuuGA0r0i/5WYCgHECoJsAGLjhguG8Iv2WmwkAxgmAbgJg4IYLhvOK9FtuJgAYJwC6CYChOy4Yz9el33A7AcA4AdBNAAzdccGAvi79htsJAMYJgG4CYOiOCwb0dek33E4AME4AdBMAg7dcMKKvSr/dCwQA4wRANwEweMsFQ/qq9Nu9QAAwTgB0EwCDt1wwpK9Kv90LBADjBEA3ATB8zwVj+pr0m71CADBOAHQTAMP3XDCor0m/2SsEwGGfDPGL0vfmfwTAF266YFRfkX6rlwiAw9KDLAA6CYAv3XXBuG6XfqPXCIDD0oMsADoJgC/ddcHAbpd+o9cIgMPSgywAOgmAL952wchulX6bFwmAw9KDLAA6CYAv33fB2G6TfpNXCYDD0oMsADoJgC/fd8HgbpN+k1cJgMPSgywAOgmAH7jxgtHdIv0WLxMAh6UHWQB0EgA/dOcF45uWfoPXCYDD0oMsADoJgB+89YIRNv7vEgCHpQdZAHQSAD987wVjbPzfJAAOSw+yAOgkAAI3XzDKxv89AuCw9CALgE4CIHT3BeNs/N8iAA5LD7IA6CQAgrdfMNLG/x0C4LD0IAuATgIgfP8FY2383yAADksPsgDoJAB2SI+24d9PAByWHmQB0EkA7JEecOO/mwA4LD3IAqCTANgnPeaGfycBcFh6kAVAJwGwU3rYjf8+AuCw9CALgE4CYLf0yBv+PQTAYelBFgCdBMA7jH43AXBYepAFQNYnQ/yi9L1fZ/T7CIDD0oMsALLSgywA3mX0OwiAw9KDLACy0oMsAG4z7u8TAIelB1kAZKUHWQDAbgLgsPQgC4Cs9CALANhNAByWHmQBkJUeZAEAuwmAw9KDLACy0oMsAGA3AXBYepAFQFZ6kAUA7CYADksPsgDISg+yAIDdBMBh6UEWAFnpQRYAsJsAOCw9yAIgKz3IAgB2EwCHpQdZAGSlB1kAwG4C4LD0IAuArPQgCwDYTQAclh5kAZCVHmQBALsJgMPSgywAstKDLABgNwFwWHqQBUBWepAFAOwmAA5LD7IAyEoPsgCA3QTAYelBFgBZ6UEWALCbADgsPcgCICs9yAIAdhMAh6UHWQBkpQdZAMBuAuCw9CALgKz0IAsA2E0AHJYeZAGQlR5kAQC7CYDD0oMsALLSgywAYDcBcFh6kAVAVnqQBQDsJgAOSw+yAMhKD7IAgN0EwGHpQRYAWelBFgCwmwA4LD3IAiArPcgCAHYTAIelB1kAZKUHWQDAbgLgsPQgC4Cs9CALANhNAByWHmQBkJUeZAEAuwmAw9KDLACy0oMsAGA3AXBYepAFQFZ6kAUA7CYADksPsgDISg+yAIDdBMBh6UEWAFnpQRYAsJsAOCw9yAIgKz3IAgB2EwCHpQdZAGSlB1kAwG4C4LD0IAuArPQgCwDYTQAclh5kAZCVHmQBALsJgMPSgywAstKDLABgNwFwWHqQBUBWepAFAOwmAA5LD7IAyEoPsgCA3QTAYelBFgBZ6UEWALCbADgsPcgCICs9yAIAdhMAh6UHWQBkpQdZAMBuAuCw9CALgKz0IAsA2E0AHJYeZAGQlR5kAQC7CYDD0oMsALLSgywAYDcBcFh6kAVAVnqQBQDsJgAOSw+yAMhKD7IAgN0EwGHpQRYAWelBFgCwmwA4LD3IAiArPcgCAHYTAIelB1kAZKUHWQDAbgLgsPQgC4Cs9CALANhNAByWHmQBkJUeZAEAuwmAw9KDLACy0oMsAGA3AXBYepAFQFZ6kAUA7CYADksPsgDISg+yAIDdBMBh6UEWAFnpQRYAsJsAOCw9yAIgKz3IAgB2EwCHpQdZAGSlB1kAwG4C4LD0IAuArPQgCwDYTQAclh5kAZCVHmQBALsJgMPSgywAstKDLABgNwFwWHqQBUBWepAFAOwmAA5LD7IAyEoPsgCA3QTAYelBFgBZ6UEWALCbADgsPcgCICs9yAIAdhMAh6UHWQBkpQdZAMBuAuCw9CALgKz0IAsA2E0AHJYeZAGQlR5kAQC7CYDD0oMsALLSgywAYDcBcFh6kAVAVnqQBQDsJgAOSw+yAMhKD7IAgN0EwGHpQRYAWelBFgCwmwA4LD3IAiArPcgCAHYTAIelB1kAZKUHWQDAbgLgsPQgC4Cs9CALANhNAByWHmQBkJUeZAEAuwmAw9KDLACy0oMsAGA3AXBYepAFQFZ6kAUA7CYADksPsgDISg+yAIDdBMBh6UEWAFnpQRYAsJsAOCw9yAIgKz3IAgB2EwCHpQdZAGSlB1kAwG4C4LD0IAuArPQgCwDYTQAclh5kAZCVHmQBALsJgMPSgywAstKDLABgNwFwWHqQBUBWepAFAOwmAA5LD7IAyEoPsgCA3QTAYelBFgBZ6UEWALCbADgsPcgCICs9yAIAdhMAh6UHWQBkpQdZAMBuAuCw9CALgKz0IAsA2E0AHJYeZAGQlR5kAQC7CYDD0oMsALLSgywAYDcBcFh6kAVAVnqQBQDsJgAOSw+yAMhKD7IAgN0EwGHpQRYAWelBFgCwmwA4LD3IAiArPcgCAHYTAIelB1kAZKUHWQDAbgLgsPQgC4Cs9CALANhNAByWHmQBkJUeZAEAuwmAw9KDLACy0oMsAGA3AXBYepAFQFZ6kAUA7CYADksPsgDISg+yAIDdBMBh6UEWAFnpQRYAsJsAOCw9yAIgKz3IAgB2EwCHpQdZAGSlB1kAwG4C4LD0IAuArPQgCwDYTQAclh5kAZCVHmQBALsJgMPSgywAstKDLABgNwFwWHqQBUBWepAFAOwmAA5LD7IAyEoPsgCA3QTAYelBFgBZ6UEWALCbADgsPcgCICs9yAIAdhMAh6UHWQBkpQdZAMBuAuCw9CALgKz0IAsA2E0AHJYeZAGQlR5kAQC7CYDD0oMsALLSgywAYDcBcFh6kAVAVnqQBQDsJgAOSw+yAMhKD7IAgN0EwGHpQRYAWelBFgCwmwA4LD3IAiArPcgCAHYTAIwz4jukB1kAwG4CgHECYIf0IAsA2E0AME4A7JAeZAEAuwkAxgmAHdKDLABgNwHAOAGwQ3qQBQDsJgAYJwB2SA+yAIDdBADjBMAO6UEWALCbAGCcANghPcgCAHYTAIwTADukB1kAwG4CgHECYIf0IAsA2E0AME4A7JAeZAEAuwkAxgmAHdKDLABgNwHAOAGwQ3qQBQDsJgAYJwB2SA+yAIDdBADjBMAO6UEWALCbAGCcANghPcgCAHYTAIwTADukB1kAwG4CgHECYIf0IAsA2E0AME4A7JAeZAEAuwkAxgmAHdKDLABgNwHAOAHQzYjDGwQA4wRANwEAbxAAjBMA3QQAvEEAME4AdBMA8AYBwDgB0E0AwBsEAOMEQDcBAG8QAIwTAN0EALxBADBOAHQTAPAGAcA4AdBNAMAbBADjBEA3AQBvEACMEwDdBAC8QQAwTgB0EwDwBgHAOAHQTQDAGwQA4wRANwEAbxAAjBMA3QQAvEEAME4AdBMA8AYBwDgB0E0AwBsEAOMEQDcBAG8QAIwTAN0EALxBADBOAHQTAPAGAcA4AdBNAMAbBADjBEA3AQBvEACMEwDdBAC8QQAwTgB0EwDwBgHAOAHQTQDAGwQA4wRANwEAbxAAjBMA3QQAvEEAME4AdBMA8AYBwDgB0E0AwBsEAOMEQDcBAG8QAIwTAN0EALxBADBOAHQTAPAGAcA4AdBNAMAbBADjBEA3AQBvEACMEwDdBAC8QQAwTgB0EwDwBgHAOAHQTQDAGwQA4wRANwEAbxAAjBMA3QQAvEEAME4AdBMA8AYBwDgB0E0AwBsEAOMEQDcBAG8QAIwTAN0EALxBADBOAHQTAPAGAcA4AdBNAMAbBADjBEA3AQBvEACMEwDdBAC8QQAAowQAvEEAAKMEALxBAACjBAC8QQAAowQAvEEAAKMEALxBAACjBAC8QQAAowQAvEEAAKMEALxBAACjBAC8QQAAowQAvEEAAKMEALxBAACjBAC8QQAAowQAvEEAAKMEALxBAACjBAC8QQAAQCEBAACFBAAAFBIAAFBIAABAIQEAAIUEAAAUEgAAUEgAAEAhAQAAhQTAAel7+77v+77vt37/Zd+4nQA48Ii+7/u+7/u+f9s3bicADjyi7/u+7/u+79/2jdsJgAOP6Pu+7/u+7/u3feN2AuDAI/q+7/u+7/v+bd+4nQA48Ii+7/u+7/u+f9s3bicADjyi7/u+7/u+79/2jdsJgAOP6Pu+7/u+7/u3feN2AuDAI/q+7/u+7/v+bd+4nQA48Ii+7/u+7/u+f9s3bicAAGA5AQAAhQQAABQSAABQSAAAQCEBAACFBAAAFBIAAFBIAABAIQEAAIUEAAAUEgAAUEgAAEAhAQAAhQQAABQSAABQSAAAQCEBAACFBAAAFBIAAFBIAABAIQEAAIUEAAAUEgAAUEgAAEAhAQAAhQQAABQSAABQSAAAQCEBAACFBAAAFBIAAFBIAABAIQEAAIUEAAAUEgAAUEgAAEAhAQAAhQQAABQSAABQSAAAQCEBAACFBAAAFBIAAFBIAABAIQEAAIUEAAAUEgAAUEgAAEAhAQAAhQQAABQSAABQSAAAQCEBAACFBAAAFBIAAFBIAABAIQEAAIUEAAAUEgAAUEgAAEAhAQAAhQQAABQSAABQSAAAQCEBAACFBAAAFBIAAFBIAABAIQEAAIUEAAAUEgAAUOiZAAAAdhMAAFBIAABAIQEAAIUEAAAUEgAAUEgAAEAhAQAAhQQAABQSAABQSAAAQCEBAACFBAAAFBIAAFBIAABAIQEAAIUEAAAUEgAAUEgAAEAhAQAAhQQAABT6DRPMtRkwEK3rAAAAAElFTkSuQmCC",
-                "sizes": "512x512",
-                "type": "image/png",
-                "purpose": "any maskable"
-            }
-        ]
-    }
 
 
 @app.get("/", response_class=HTMLResponse)
