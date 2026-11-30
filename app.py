@@ -1269,6 +1269,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyBjbGFzcz0ibG9nby1zdmciIHdpZHRoPSIyNiIgaGVpZ2h0PSIyNiIgdmlld0JveD0iMCAwIDMyIDMyIiBmaWxsPSJub25lIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIGFyaWEtbGFiZWw9IkFJIExldmVsIERldGVjdG9yIExvZ28iPjxyZWN0IHg9IjEuNSIgeT0iMS41IiB3aWR0aD0iMjkiIGhlaWdodD0iMjkiIHJ4PSI4IiBmaWxsPSIjMTMyMjM2IiBzdHJva2U9IiMzOGJkZjgiIHN0cm9rZS13aWR0aD0iMS42Ii8+PGxpbmUgeDE9IjkiIHkxPSI3IiB4Mj0iOSIgeTI9IjI0IiBzdHJva2U9IiMxOGMyOGQiIHN0cm9rZS13aWR0aD0iMS40IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cmVjdCB4PSI2LjUiIHk9IjExIiB3aWR0aD0iNSIgaGVpZ2h0PSI4IiByeD0iMS4yIiBmaWxsPSIjMThjMjhkIi8+PGxpbmUgeDE9IjE2IiB5MT0iOCIgeDI9IjE2IiB5Mj0iMjUiIHN0cm9rZT0iI2ZmNWM3MiIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxyZWN0IHg9IjEzLjUiIHk9IjEyIiB3aWR0aD0iNSIgaGVpZ2h0PSI4IiByeD0iMS4yIiBmaWxsPSIjZmY1YzcyIi8+PGNpcmNsZSBjeD0iMjMiIGN5PSIxMCIgcj0iMy4yIiBmaWxsPSIjZmZkMTY2IiBzdHJva2U9IiMwZjE3MjMiIHN0cm9rZS13aWR0aD0iMS4yIi8+PHBhdGggZD0iTTYgMjUuNUgyNiIgc3Ryb2tlPSIjMzhiZGY4IiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtZGFzaGFycmF5PSIyIDIiLz48L3N2Zz4=" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>AI Level Detector v4.38 — Mobile Web</title>
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
@@ -1292,6 +1293,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
     background: #0f1723; border-bottom: 1px solid var(--border);
     padding: 10px 12px; display: flex; justify-content: space-between; align-items: center;
   }
+  .brand-wrap { display: flex; align-items: center; gap: 8px; }
+  .logo-svg { flex-shrink: 0; border-radius: 8px; box-shadow: 0 0 12px rgba(56, 189, 248, 0.25); }
   .brand { font-weight: 800; font-size: 15px; letter-spacing: 0.3px; }
   .brand span { color: var(--blue); font-size: 11px; margin-left: 4px; }
   .live-price { font-family: monospace; font-weight: 700; font-size: 14px; color: var(--green); background: #162436; padding: 4px 8px; border-radius: 6px; border: 1px solid #294363; }
@@ -1370,7 +1373,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <body>
 
 <div class="topbar">
-  <div class="brand">AI LEVEL DETECTOR <span>v4.38 WEB</span></div>
+  <div class="brand-wrap"><svg class="logo-svg" width="26" height="26" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="AI Level Detector Logo"><rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="#132236" stroke="#38bdf8" stroke-width="1.6"/><line x1="9" y1="7" x2="9" y2="24" stroke="#18c28d" stroke-width="1.4" stroke-linecap="round"/><rect x="6.5" y="11" width="5" height="8" rx="1.2" fill="#18c28d"/><line x1="16" y1="8" x2="16" y2="25" stroke="#ff5c72" stroke-width="1.4" stroke-linecap="round"/><rect x="13.5" y="12" width="5" height="8" rx="1.2" fill="#ff5c72"/><circle cx="23" cy="10" r="3.2" fill="#ffd166" stroke="#0f1723" stroke-width="1.2"/><path d="M6 25.5H26" stroke="#38bdf8" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="2 2"/></svg><div class="brand">AI LEVEL DETECTOR <span>v4.38 WEB</span></div></div>
   <div class="live-price" id="live-price">BTCUSDT: —</div>
 </div>
 
