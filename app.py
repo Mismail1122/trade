@@ -1,5 +1,5 @@
 """
-AI Level Detector v4.38 Web + Paper Trading Demo (5m Auto Trade)
+AI Level Detector v4.38 Web + Paper Trading Demo (XAUUSDT Fix)
 Mobile-responsive web app built with FastAPI + Lightweight Charts.
 Deployable on GitHub + Railway.
 """
@@ -114,21 +114,22 @@ def _spot_price(symbol):
 
 def _spot_klines(symbol, tf, limit=300):
     names = ["ot", "open", "high", "low", "close", "volume", "ct", "qv", "trades", "taker_buy", "taker_qv", "ignore"]
-    for base in SPOT_BASES:
-        try:
-            raw = _http_get_json(
-                f"{base}/api/v3/klines",
-                {"symbol": symbol, "interval": tf, "limit": min(1000, max(50, int(limit)))},
-            )
-            if raw:
-                d = pd.DataFrame(raw, columns=names)
-                d = d.drop_duplicates(subset=["ot"]).sort_values("ot").reset_index(drop=True)
-                for c in ["open", "high", "low", "close", "volume", "taker_buy", "qv"]:
-                    d[c] = pd.to_numeric(d[c], errors="coerce")
-                d["time"] = pd.to_datetime(d["ot"], unit="ms", utc=True).dt.tz_convert(None)
-                return d
-        except Exception:
-            continue
+    if symbol != "XAUUSDT":
+        for base in SPOT_BASES:
+            try:
+                raw = _http_get_json(
+                    f"{base}/api/v3/klines",
+                    {"symbol": symbol, "interval": tf, "limit": min(1000, max(50, int(limit)))},
+                )
+                if raw:
+                    d = pd.DataFrame(raw, columns=names)
+                    d = d.drop_duplicates(subset=["ot"]).sort_values("ot").reset_index(drop=True)
+                    for c in ["open", "high", "low", "close", "volume", "taker_buy", "qv"]:
+                        d[c] = pd.to_numeric(d[c], errors="coerce")
+                    d["time"] = pd.to_datetime(d["ot"], unit="ms", utc=True).dt.tz_convert(None)
+                    return d
+            except Exception:
+                continue
     px = _spot_price(symbol)
     sec = TF_TO_SECONDS.get(tf, 3600)
     n = min(120, max(30, int(limit)))
@@ -1181,6 +1182,8 @@ def api_market(symbol: str = "BTCUSDT", tf: str = "1h"):
     ema20_pts = []
     ema50_pts = []
     for _, r in chart_df.iterrows():
+        if not (np.isfinite(r["open"]) and np.isfinite(r["high"]) and np.isfinite(r["low"]) and np.isfinite(r["close"])):
+            continue
         ts = int(r["ot"] // 1000)
         chart_candles.append({
             "time": ts,
@@ -1189,9 +1192,9 @@ def api_market(symbol: str = "BTCUSDT", tf: str = "1h"):
             "low": float(r["low"]),
             "close": float(r["close"]),
         })
-        if pd.notna(r["ema20"]):
+        if pd.notna(r["ema20"]) and np.isfinite(float(r["ema20"])):
             ema20_pts.append({"time": ts, "value": float(r["ema20"])})
-        if pd.notna(r["ema50"]):
+        if pd.notna(r["ema50"]) and np.isfinite(float(r["ema50"])):
             ema50_pts.append({"time": ts, "value": float(r["ema50"])})
 
     sup_zones = sorted(
