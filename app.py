@@ -388,7 +388,7 @@ def _cluster_zone_candidates(candidates, tolerance):
     return out
 
 
-def analyze(d, live_price, tf="15m"):
+def analyze(d, live_price, tf="5m"):
     d = indicators(d)
     if len(d) < 12:
         return {
@@ -623,56 +623,54 @@ def trade_plan(a):
     }
 
 
-def build_ls_plan_lines(p15, active=None):
+def build_ls_plan_lines(p5):
     """
-    Exact same logic as trade_plan() / auto-buy setup:
-    - Where auto-buy/plan targets LONG (BULLISH + nearest support), returns long_line.
-    - Where auto-buy/plan targets SHORT (BEARISH + nearest resistance), returns short_line.
+    5m trade_plan() logic:
+    - Where 5m plan targets LONG (BULLISH + nearest support), returns long_line.
+    - Where 5m plan targets SHORT (BEARISH + nearest resistance), returns short_line.
     """
     long_line = None
     short_line = None
 
-    for src_name, src in (("15m", p15), ("active", active)):
-        if not src or src.get("df") is None or len(src["df"]) < 5:
-            continue
-        plan = trade_plan(src)
+    if p5 and p5.get("df") is not None and len(p5["df"]) >= 5:
+        plan = trade_plan(p5)
         side = plan.get("side", "")
         price = plan.get("plan_price")
         if price is None and plan.get("entry"):
             price = float(sum(plan["entry"]) / 2.0)
         if price is not None:
-            if "LONG" in side and long_line is None:
+            if "LONG" in side:
                 long_line = {
                     "price": float(price),
                     "entry": plan.get("entry"),
                     "status": plan.get("status"),
-                    "source": src_name,
-                    "label": f"LONG PLAN ({src_name})",
+                    "source": "5m",
+                    "label": "LONG PLAN (5m)",
                 }
-            elif "SHORT" in side and short_line is None:
+            elif "SHORT" in side:
                 short_line = {
                     "price": float(price),
                     "entry": plan.get("entry"),
                     "status": plan.get("status"),
-                    "source": src_name,
-                    "label": f"SHORT PLAN ({src_name})",
+                    "source": "5m",
+                    "label": "SHORT PLAN (5m)",
                 }
 
     return {"long": long_line, "short": short_line}
 
 
-def evaluate_15m_auto_signal(sym, p15):
-    if not p15 or p15.get("df") is None or len(p15["df"]) < 5:
+def evaluate_5m_auto_signal(sym, p5):
+    if not p5 or p5.get("df") is None or len(p5["df"]) < 5:
         return None
-    plan = trade_plan(p15)
+    plan = trade_plan(p5)
     side = plan.get("side", "")
     status = plan.get("status", "")
     if side not in ("LONG", "SHORT") or "CONFIRMED" not in status:
         return None
-    df15 = p15["df"]
-    closed_bar = df15.iloc[-2]
-    closed_ot = int(closed_bar["ot"]) if "ot" in df15.columns else len(df15)
-    price = float(p15.get("price", 0.0))
+    df5 = p5["df"]
+    closed_bar = df5.iloc[-2]
+    closed_ot = int(closed_bar["ot"]) if "ot" in df5.columns else len(df5)
+    price = float(p5.get("price", 0.0))
     if price <= 0:
         return None
     sl_val = plan.get("sl")
@@ -690,7 +688,7 @@ def evaluate_15m_auto_signal(sym, p15):
         "sl": sl_float,
         "tp": tp1_val,
         "signal_key": f"{sym}:{side}:{closed_ot}",
-        "detail": f"15m {side} CONFIRMED @ {nfmt(price)} | $1,000 @ 20x",
+        "detail": f"5m {side} CONFIRMED @ {nfmt(price)} | $1,000 @ 20x",
     }
 
 
@@ -1015,7 +1013,7 @@ class PaperTradingEngine:
 
 paper_engine = PaperTradingEngine()
 LATEST_PRICES = {}
-LAST_BANNER = "AUTO-TRADE (15m $1000 @ 20x): Watching BTCUSDT, ETHUSDT, AVAXUSDT..."
+LAST_BANNER = "AUTO-TRADE (5m $1000 @ 20x): Watching BTCUSDT, ETHUSDT, AVAXUSDT..."
 
 app = FastAPI(title="AI Level Detector v4.38 Web")
 app.add_middleware(
@@ -1058,14 +1056,14 @@ def _run_background_auto_scan():
             lp = float(snap["price"])
             if lp > 0:
                 LATEST_PRICES[sym] = lp
-            df15 = candles("15m", limit=350, symbol=sym)
-            p15 = analyze(df15, lp, tf="15m")
+            df5 = candles("5m", limit=350, symbol=sym)
+            p5 = analyze(df5, lp, tf="5m")
             with STATE_LOCK:
                 evs = paper_engine.on_price_tick(LATEST_PRICES)
                 if evs:
                     LAST_BANNER = "PAPER: " + " | ".join(evs[-2:])
                 if paper_engine.auto_trade_enabled:
-                    sig = evaluate_15m_auto_signal(sym, p15)
+                    sig = evaluate_5m_auto_signal(sym, p5)
                     if sig and sig["signal_key"] not in paper_engine.triggered_signals:
                         paper_engine.triggered_signals.add(sig["signal_key"])
                         ok, msg = paper_engine.place_order(
@@ -1079,7 +1077,7 @@ def _run_background_auto_scan():
                             sl=sig["sl"],
                         )
                         if ok:
-                            LAST_BANNER = f"AUTO {sig['side']} {sig['symbol']} @ {nfmt(sig['price'])} ($1k @ 20x)"
+                            LAST_BANNER = f"AUTO 5m {sig['side']} {sig['symbol']} @ {nfmt(sig['price'])} ($1k @ 20x)"
                         else:
                             paper_engine.triggered_signals.discard(sig["signal_key"])
         except Exception:
@@ -1142,7 +1140,7 @@ def api_market(symbol: str = "BTCUSDT", tf: str = "1h"):
     live_price = float(snap["price"])
     LATEST_PRICES[symbol] = live_price
 
-    tf_limits = {"1m": 320, "5m": 320, "15m": 360, "1h": 450, "4h": 360, "1d": 260}
+    tf_limits = {"1m": 320, "5m": 350, "15m": 360, "1h": 450, "4h": 360, "1d": 260}
     data = {}
     for t_item in TIMEFRAMES:
         df_t = candles(t_item, limit=tf_limits[t_item], symbol=symbol)
@@ -1150,8 +1148,8 @@ def api_market(symbol: str = "BTCUSDT", tf: str = "1h"):
 
     mtf = build_mtf_levels(data, live_price)
     active = data[tf]
-    plan_15m = trade_plan(data["15m"])
-    ls_lines = build_ls_plan_lines(data["15m"], active)
+    plan_5m = trade_plan(data["5m"])
+    ls_lines = build_ls_plan_lines(data["5m"])
 
     chart_df = active["df"].tail(220).copy()
     chart_candles = []
@@ -1204,7 +1202,8 @@ def api_market(symbol: str = "BTCUSDT", tf: str = "1h"):
         "resistances": res_zones,
         "bsl": active["bsl"][:2],
         "ssl": active["ssl"][:2],
-        "plan_15m": plan_15m,
+        "plan_5m": plan_5m,
+        "plan_15m": plan_5m,
         "ls_lines": ls_lines,
         "candles": chart_candles,
         "ema20_line": ema20_pts,
@@ -1311,14 +1310,14 @@ def api_report(symbol: str = "BTCUSDT", tf: str = "1h"):
     snap = market_snapshot(symbol)
     live_price = float(snap["price"])
     LATEST_PRICES[symbol] = live_price
-    tf_limits = {"1m": 320, "5m": 320, "15m": 360, "1h": 450, "4h": 360, "1d": 260}
+    tf_limits = {"1m": 320, "5m": 350, "15m": 360, "1h": 450, "4h": 360, "1d": 260}
     data = {}
     for t_item in TIMEFRAMES:
         df_t = candles(t_item, limit=tf_limits[t_item], symbol=symbol)
         data[t_item] = analyze(df_t, live_price, tf=t_item)
     mtf = build_mtf_levels(data, live_price)
     active = data[tf]
-    plan_15m = trade_plan(data["15m"])
+    plan_5m = trade_plan(data["5m"])
     with STATE_LOCK:
         paper_data = _serialize_paper()
     return {
@@ -1333,7 +1332,8 @@ def api_report(symbol: str = "BTCUSDT", tf: str = "1h"):
         "sweep_high": active["sweep_high"],
         "sweep_low": active["sweep_low"],
         "mtf_bias": {t: data[t]["bias"] for t in TIMEFRAMES},
-        "plan_15m": plan_15m,
+        "plan_5m": plan_5m,
+        "plan_15m": plan_5m,
         "supports": [z for z in mtf if z["kind"] == "Support"][:4],
         "resistances": [z for z in mtf if z["kind"] == "Resistance"][:4],
         "bsl": active["bsl"][:3],
@@ -1506,7 +1506,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   </select>
   <button class="btn-buy" onclick="openTradeModal('BUY')">+ BUY</button>
   <button class="btn-sell" onclick="openTradeModal('SELL')">+ SELL</button>
-  <button id="auto-btn" class="btn-auto-on" onclick="toggleAuto()">Auto 15m: ON</button>
+  <button id="auto-btn" class="btn-auto-on" onclick="toggleAuto()">Auto 5m: ON</button>
   <button onclick="loadMarket()">↻</button>
 </div>
 
@@ -1516,7 +1516,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <label class="opt-chip"><input type="checkbox" id="chk-liq" checked onchange="applyLayerToggles()" /> BSL/SSL</label>
   <label class="opt-chip"><input type="checkbox" id="chk-sr" checked onchange="applyLayerToggles()" /> S/R</label>
   <label class="opt-chip"><input type="checkbox" id="chk-ls" checked onchange="applyLayerToggles()" /> L/S</label>
-  <label class="opt-chip"><input type="checkbox" id="chk-auto15" checked onchange="toggleAutoFromChk(this)" /> Auto 15m</label>
+  <label class="opt-chip"><input type="checkbox" id="chk-auto5" checked onchange="toggleAutoFromChk(this)" /> Auto 5m</label>
   <button onclick="resetChartView()">Reset</button>
   <button onclick="openReportModal()">Report</button>
   <button onclick="exportChartPng()">PNG</button>
@@ -1526,7 +1526,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <div id="chart-wrap"></div>
 
   <div class="card">
-    <div class="card-title">15m Rule-Based Trade Plan</div>
+    <div class="card-title">5m Rule-Based Trade Plan</div>
     <div id="plan-box" style="font-size:12px; line-height:1.5;">Loading...</div>
   </div>
 
@@ -1711,9 +1711,9 @@ function renderAll(d) {
 
   const autoBtn = document.getElementById('auto-btn');
   const autoOn = d.paper.auto_trade_enabled;
-  autoBtn.innerText = `Auto 15m: ${autoOn ? 'ON' : 'OFF'}`;
+  autoBtn.innerText = `Auto 5m: ${autoOn ? 'ON' : 'OFF'}`;
   autoBtn.className = autoOn ? 'btn-auto-on' : '';
-  const chkAuto = document.getElementById('chk-auto15');
+  const chkAuto = document.getElementById('chk-auto5');
   if (chkAuto) chkAuto.checked = Boolean(autoOn);
 
   candleSeries.setData(d.candles);
@@ -1722,7 +1722,7 @@ function renderAll(d) {
 
   applyLayerToggles();
 
-  const p = d.plan_15m;
+  const p = d.plan_5m || d.plan_15m;
   const sideCls = p.side.includes('LONG') ? 'bull' : (p.side.includes('SHORT') ? 'bear' : 'warn');
   let planHtml = `<div class="${sideCls}" style="font-size:13px;">${p.side} • ${p.status}</div>`;
   if (p.entry) planHtml += `<div>Trigger Zone: <b>${fmt(p.entry[0])} – ${fmt(p.entry[1])}</b></div>`;
@@ -1993,7 +1993,7 @@ function applyLayerToggles() {
         lineWidth: 2,
         lineStyle: 0,
         axisLabelVisible: true,
-        title: latestData.ls_lines.long.label || 'LONG PLAN'
+        title: latestData.ls_lines.long.label || 'LONG PLAN (5m)'
       }));
     }
     if (latestData.ls_lines.short && Number.isFinite(Number(latestData.ls_lines.short.price))) {
@@ -2003,7 +2003,7 @@ function applyLayerToggles() {
         lineWidth: 2,
         lineStyle: 0,
         axisLabelVisible: true,
-        title: latestData.ls_lines.short.label || 'SHORT PLAN'
+        title: latestData.ls_lines.short.label || 'SHORT PLAN (5m)'
       }));
     }
   }
