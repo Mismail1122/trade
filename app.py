@@ -1,5 +1,5 @@
 """
-AI Level Detector v4.38 Web + Paper Trading Demo (XAUUSDT Fix)
+AI Level Detector v4.38 Web + Paper Trading Demo (XAUUSDT Stable)
 Mobile-responsive web app built with FastAPI + Lightweight Charts.
 Deployable on GitHub + Railway.
 """
@@ -89,14 +89,23 @@ def get_json(path, params=None):
     raise last_err
 
 
+FALLBACK_BASE_PRICES = {
+    "BTCUSDT": 90000.0,
+    "ETHUSDT": 3200.0,
+    "AVAXUSDT": 35.0,
+    "XAUUSDT": 2700.0,
+}
+
+
 def _spot_price(symbol):
-    for base in SPOT_BASES:
-        try:
-            data = _http_get_json(f"{base}/api/v3/ticker/price", {"symbol": symbol})
-            if data and "price" in data and float(data["price"]) > 0:
-                return float(data["price"])
-        except Exception:
-            continue
+    if symbol != "XAUUSDT":
+        for base in SPOT_BASES:
+            try:
+                data = _http_get_json(f"{base}/api/v3/ticker/price", {"symbol": symbol})
+                if data and "price" in data and float(data["price"]) > 0:
+                    return float(data["price"])
+            except Exception:
+                continue
     cg_id = SYMBOL_TO_CG.get(symbol)
     if cg_id:
         try:
@@ -105,11 +114,14 @@ def _spot_price(symbol):
                 {"ids": cg_id, "vs_currencies": "usd"},
             )
             val = float(data.get(cg_id, {}).get("usd", 0.0))
-            if val > 0:
+            if val > 0 and np.isfinite(val):
                 return val
         except Exception:
             pass
-    raise RuntimeError(f"Unable to fetch price for {symbol}")
+    cached_px = LATEST_PRICES.get(symbol)
+    if cached_px is not None and np.isfinite(float(cached_px)) and float(cached_px) > 0:
+        return float(cached_px)
+    return float(FALLBACK_BASE_PRICES.get(symbol, 100.0))
 
 
 def _spot_klines(symbol, tf, limit=300):
@@ -209,23 +221,33 @@ def candles(tf, limit=1200, symbol=None):
     return d.copy()
 
 
+def _safe_float(val, default=0.0):
+    try:
+        f = float(val)
+        return f if np.isfinite(f) else float(default)
+    except Exception:
+        return float(default)
+
+
 def market_snapshot(symbol=None):
     symbol = symbol or DEFAULT_SYMBOL
     try:
         p = get_json("/fapi/v1/ticker/price", {"symbol": symbol})
-        px = float(p["price"])
+        px = _safe_float(p.get("price"), 0.0)
+        if px <= 0:
+            raise ValueError("Non-positive price")
         mark = px
         funding = 0.0
         oi = 0.0
         try:
             prem = get_json("/fapi/v1/premiumIndex", {"symbol": symbol})
-            mark = float(prem.get("markPrice", px))
-            funding = float(prem.get("lastFundingRate", 0.0))
+            mark = _safe_float(prem.get("markPrice"), px)
+            funding = _safe_float(prem.get("lastFundingRate"), 0.0)
         except Exception:
             pass
         try:
             oi_res = get_json("/fapi/v1/openInterest", {"symbol": symbol})
-            oi = float(oi_res.get("openInterest", 0.0))
+            oi = _safe_float(oi_res.get("openInterest"), 0.0)
         except Exception:
             pass
         return {"symbol": symbol, "price": px, "mark": mark, "funding": funding, "oi": oi}
@@ -1725,7 +1747,16 @@ async function loadMarket() {
   const tf = document.getElementById('tf-select').value;
   try {
     const res = await fetch(`/api/market?symbol=${sym}&tf=${tf}`);
-    const data = await res.json();
+    const txt = await res.text();
+    let data;
+    try {
+      data = JSON.parse(txt);
+    } catch (_) {
+      throw new Error(`HTTP ${res.status}: ${txt.slice(0, 80)}`);
+    }
+    if (!res.ok) {
+      throw new Error(data.detail || `HTTP ${res.status}`);
+    }
     latestData = data;
     renderAll(data);
   } catch (e) {
@@ -1744,9 +1775,9 @@ function renderAll(d) {
   const chkAuto = document.getElementById('chk-auto5');
   if (chkAuto) chkAuto.checked = Boolean(autoOn);
 
-  candleSeries.setData(d.candles);
-  ema20Series.setData(d.ema20_line);
-  ema50Series.setData(d.ema50_line);
+  if (Array.isArray(d.candles) && d.candles.length) candleSeries.setData(d.candles);
+  if (Array.isArray(d.ema20_line)) ema20Series.setData(d.ema20_line);
+  if (Array.isArray(d.ema50_line)) ema50Series.setData(d.ema50_line);
 
   applyLayerToggles();
 
