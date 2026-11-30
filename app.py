@@ -293,7 +293,7 @@ def analyze(d, live_price, tf="15m"):
             "df": d, "price": live_price, "atr": live_price * 0.001, "ema20": live_price, "ema50": live_price,
             "bias": "NEUTRAL / MIXED", "structure": "Insufficient data", "choch": False, "bull_bos": False,
             "bear_bos": False, "sweep_high": False, "sweep_low": False,
-            "zones": [], "supports": [], "resistances": [], "bsl": [], "ssl": [], "supply": None, "demand": None,
+            "zones": [], "supports": [], "resistances": [], "bsl": [], "ssl": [],
             "last_high": np.nan, "last_low": np.nan, "closed": live_price,
         }
     closed, prev_closed = d.iloc[-2], d.iloc[-3]
@@ -1008,7 +1008,6 @@ def api_market(symbol: str = "BTCUSDT", tf: str = "1h"):
     active = data[tf]
     plan_15m = trade_plan(data["15m"])
 
-    # Chart candles (last 220 bars for fast mobile rendering)
     chart_df = active["df"].tail(220).copy()
     chart_candles = []
     ema20_pts = []
@@ -1163,7 +1162,7 @@ def api_reset():
         return {"ok": True, "paper": _serialize_paper()}
 
 
-HTML_PAGE = """<!DOCTYPE html>
+HTML_PAGE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
@@ -1295,7 +1294,6 @@ HTML_PAGE = """<!DOCTYPE html>
   <button onclick="loadMarket()">↻</button>
 </div>
 
-<!-- TAB 1: CHART & QUICK ZONES -->
 <div class="section active" id="tab-chart">
   <div id="chart-wrap"></div>
 
@@ -1310,7 +1308,6 @@ HTML_PAGE = """<!DOCTYPE html>
   </div>
 </div>
 
-<!-- TAB 2: FULL MARKET ANALYSIS -->
 <div class="section" id="tab-analysis">
   <div class="card">
     <div class="card-title">Market Overview</div>
@@ -1328,7 +1325,6 @@ HTML_PAGE = """<!DOCTYPE html>
   </div>
 </div>
 
-<!-- TAB 3: PAPER TRADING -->
 <div class="section" id="tab-paper">
   <div class="card">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
@@ -1360,7 +1356,6 @@ HTML_PAGE = """<!DOCTYPE html>
   <button class="nav-btn" onclick="switchTab('paper', this)">💼 Paper Trade</button>
 </div>
 
-<!-- ORDER MODAL -->
 <div class="modal-bg" id="trade-modal">
   <div class="modal">
     <h3 id="modal-title" style="margin-bottom:10px; font-size:15px;">Place Paper Order</h3>
@@ -1494,7 +1489,6 @@ function renderAll(d) {
     }));
   });
 
-  // 15m Plan
   const p = d.plan_15m;
   const sideCls = p.side.includes('LONG') ? 'bull' : (p.side.includes('SHORT') ? 'bear' : 'warn');
   let planHtml = `<div class="${sideCls}" style="font-size:13px;">${p.side} • ${p.status}</div>`;
@@ -1504,7 +1498,6 @@ function renderAll(d) {
   planHtml += `<div style="color:var(--muted); margin-top:4px;">${p.note}</div>`;
   document.getElementById('plan-box').innerHTML = planHtml;
 
-  // Zones
   let zHtml = '';
   (d.resistances || []).slice().reverse().forEach(z => {
     const dist = ((z.mid / d.snapshot.price) - 1) * 100;
@@ -1524,7 +1517,6 @@ function renderAll(d) {
   });
   document.getElementById('zones-box').innerHTML = zHtml || '<div style="color:var(--muted)">No nearby zones</div>';
 
-  // Analysis Tab
   const bCls = d.bias === 'BULLISH' ? 'bull' : (d.bias === 'BEARISH' ? 'bear' : 'warn');
   document.getElementById('market-grid').innerHTML = `
     <div class="pill"><small>Bias (${d.tf})</small><span class="${bCls}">${d.bias}</span></div>
@@ -1700,6 +1692,15 @@ async function resetAccount() {
   const out = await res.json();
   if (res.ok) renderPaper(out.paper);
 }
+
+initChart();
+loadMarket();
+setInterval(loadMarket, 20000);
+</script>
+</body>
+</html>
+"""
+
 
 @app.get("/", response_class=HTMLResponse)
 def index():
