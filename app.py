@@ -1,5 +1,5 @@
 """
-AI Level Detector v4.38 Web + Paper Trading Demo (XAUUSDT Stable)
+AI Level Detector v4.38 Web + Paper Trading Demo (Real XAU/PAXG Klines)
 Mobile-responsive web app built with FastAPI + Lightweight Charts.
 Deployable on GitHub + Railway.
 """
@@ -98,6 +98,18 @@ FALLBACK_BASE_PRICES = {
 
 
 def _spot_price(symbol):
+    if symbol == "XAUUSDT":
+        for url, params in [
+            (API + "/fapi/v1/ticker/price", {"symbol": "PAXGUSDT"}),
+            ("https://data-api.binance.vision/api/v3/ticker/price", {"symbol": "PAXGUSDT"}),
+            ("https://api.binance.com/api/v3/ticker/price", {"symbol": "PAXGUSDT"}),
+        ]:
+            try:
+                data = _http_get_json(url, params)
+                if data and "price" in data and float(data["price"]) > 0:
+                    return float(data["price"])
+            except Exception:
+                continue
     if symbol != "XAUUSDT":
         for base in SPOT_BASES:
             try:
@@ -124,8 +136,35 @@ def _spot_price(symbol):
     return float(FALLBACK_BASE_PRICES.get(symbol, 100.0))
 
 
+def _fetch_paxg_klines(tf, limit=300):
+    names = ["ot", "open", "high", "low", "close", "volume", "ct", "qv", "trades", "taker_buy", "taker_qv", "ignore"]
+    lim = min(1000, max(50, int(limit)))
+    for endpoint, params in [
+        (API + "/fapi/v1/klines", {"symbol": "PAXGUSDT", "interval": tf, "limit": lim}),
+        ("https://data-api.binance.vision/api/v3/klines", {"symbol": "PAXGUSDT", "interval": tf, "limit": lim}),
+        ("https://api.binance.com/api/v3/klines", {"symbol": "PAXGUSDT", "interval": tf, "limit": lim}),
+    ]:
+        try:
+            raw = _http_get_json(endpoint, params)
+            if raw:
+                d = pd.DataFrame(raw, columns=names)
+                d = d.drop_duplicates(subset=["ot"]).sort_values("ot").reset_index(drop=True)
+                for c in ["open", "high", "low", "close", "volume", "taker_buy", "qv"]:
+                    d[c] = pd.to_numeric(d[c], errors="coerce")
+                d["time"] = pd.to_datetime(d["ot"], unit="ms", utc=True).dt.tz_convert(None)
+                if len(d) >= 15 and d["close"].notna().all():
+                    return d
+        except Exception:
+            continue
+    return None
+
+
 def _spot_klines(symbol, tf, limit=300):
     names = ["ot", "open", "high", "low", "close", "volume", "ct", "qv", "trades", "taker_buy", "taker_qv", "ignore"]
+    if symbol == "XAUUSDT":
+        paxg_df = _fetch_paxg_klines(tf, limit=limit)
+        if paxg_df is not None and not paxg_df.empty:
+            return paxg_df
     if symbol != "XAUUSDT":
         for base in SPOT_BASES:
             try:
@@ -166,6 +205,8 @@ def _spot_klines(symbol, tf, limit=300):
 
 def _fetch_raw_klines(symbol, tf, limit, end_time=None):
     names = ["ot", "open", "high", "low", "close", "volume", "ct", "qv", "trades", "taker_buy", "taker_qv", "ignore"]
+    if symbol == "XAUUSDT":
+        return _spot_klines(symbol, tf, limit=limit)
     try:
         batches = []
         remaining = limit
