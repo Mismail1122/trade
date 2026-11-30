@@ -1270,6 +1270,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyBjbGFzcz0ibG9nby1zdmciIHdpZHRoPSIyNiIgaGVpZ2h0PSIyNiIgdmlld0JveD0iMCAwIDMyIDMyIiBmaWxsPSJub25lIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIGFyaWEtbGFiZWw9IkFJIExldmVsIERldGVjdG9yIExvZ28iPjxyZWN0IHg9IjEuNSIgeT0iMS41IiB3aWR0aD0iMjkiIGhlaWdodD0iMjkiIHJ4PSI4IiBmaWxsPSIjMTMyMjM2IiBzdHJva2U9IiMzOGJkZjgiIHN0cm9rZS13aWR0aD0iMS42Ii8+PGxpbmUgeDE9IjkiIHkxPSI3IiB4Mj0iOSIgeTI9IjI0IiBzdHJva2U9IiMxOGMyOGQiIHN0cm9rZS13aWR0aD0iMS40IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cmVjdCB4PSI2LjUiIHk9IjExIiB3aWR0aD0iNSIgaGVpZ2h0PSI4IiByeD0iMS4yIiBmaWxsPSIjMThjMjhkIi8+PGxpbmUgeDE9IjE2IiB5MT0iOCIgeDI9IjE2IiB5Mj0iMjUiIHN0cm9rZT0iI2ZmNWM3MiIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxyZWN0IHg9IjEzLjUiIHk9IjEyIiB3aWR0aD0iNSIgaGVpZ2h0PSI4IiByeD0iMS4yIiBmaWxsPSIjZmY1YzcyIi8+PGNpcmNsZSBjeD0iMjMiIGN5PSIxMCIgcj0iMy4yIiBmaWxsPSIjZmZkMTY2IiBzdHJva2U9IiMwZjE3MjMiIHN0cm9rZS13aWR0aD0iMS4yIi8+PHBhdGggZD0iTTYgMjUuNUgyNiIgc3Ryb2tlPSIjMzhiZGY4IiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtZGFzaGFycmF5PSIyIDIiLz48L3N2Zz4=" />
+<link rel="apple-touch-icon" href="data:image/svg+xml;base64,PHN2ZyBjbGFzcz0ibG9nby1zdmciIHdpZHRoPSIyNiIgaGVpZ2h0PSIyNiIgdmlld0JveD0iMCAwIDMyIDMyIiBmaWxsPSJub25lIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIGFyaWEtbGFiZWw9IkFJIExldmVsIERldGVjdG9yIExvZ28iPjxyZWN0IHg9IjEuNSIgeT0iMS41IiB3aWR0aD0iMjkiIGhlaWdodD0iMjkiIHJ4PSI4IiBmaWxsPSIjMTMyMjM2IiBzdHJva2U9IiMzOGJkZjgiIHN0cm9rZS13aWR0aD0iMS42Ii8+PGxpbmUgeDE9IjkiIHkxPSI3IiB4Mj0iOSIgeTI9IjI0IiBzdHJva2U9IiMxOGMyOGQiIHN0cm9rZS13aWR0aD0iMS40IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cmVjdCB4PSI2LjUiIHk9IjExIiB3aWR0aD0iNSIgaGVpZ2h0PSI4IiByeD0iMS4yIiBmaWxsPSIjMThjMjhkIi8+PGxpbmUgeDE9IjE2IiB5MT0iOCIgeDI9IjE2IiB5Mj0iMjUiIHN0cm9rZT0iI2ZmNWM3MiIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxyZWN0IHg9IjEzLjUiIHk9IjEyIiB3aWR0aD0iNSIgaGVpZ2h0PSI4IiByeD0iMS4yIiBmaWxsPSIjZmY1YzcyIi8+PGNpcmNsZSBjeD0iMjMiIGN5PSIxMCIgcj0iMy4yIiBmaWxsPSIjZmZkMTY2IiBzdHJva2U9IiMwZjE3MjMiIHN0cm9rZS13aWR0aD0iMS4yIi8+PHBhdGggZD0iTTYgMjUuNUgyNiIgc3Ryb2tlPSIjMzhiZGY4IiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtZGFzaGFycmF5PSIyIDIiLz48L3N2Zz4=" />
+<meta name="theme-color" content="#0f1723" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="AI Level Detector" />
+<link id="pwa-manifest" rel="manifest" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>AI Level Detector v4.38 — Mobile Web</title>
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
@@ -1798,6 +1805,28 @@ async function resetAccount() {
   const out = await res.json();
   if (res.ok) renderPaper(out.paper);
 }
+
+
+(function setupPwaManifest() {
+  try {
+    const manifest = {
+      name: "AI Level Detector v4.38",
+      short_name: "AI Level",
+      start_url: "/",
+      scope: "/",
+      display: "standalone",
+      background_color: "#0b111a",
+      theme_color: "#0f1723",
+      icons: [
+        { src: "data:image/svg+xml;base64,PHN2ZyBjbGFzcz0ibG9nby1zdmciIHdpZHRoPSIyNiIgaGVpZ2h0PSIyNiIgdmlld0JveD0iMCAwIDMyIDMyIiBmaWxsPSJub25lIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIGFyaWEtbGFiZWw9IkFJIExldmVsIERldGVjdG9yIExvZ28iPjxyZWN0IHg9IjEuNSIgeT0iMS41IiB3aWR0aD0iMjkiIGhlaWdodD0iMjkiIHJ4PSI4IiBmaWxsPSIjMTMyMjM2IiBzdHJva2U9IiMzOGJkZjgiIHN0cm9rZS13aWR0aD0iMS42Ii8+PGxpbmUgeDE9IjkiIHkxPSI3IiB4Mj0iOSIgeTI9IjI0IiBzdHJva2U9IiMxOGMyOGQiIHN0cm9rZS13aWR0aD0iMS40IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cmVjdCB4PSI2LjUiIHk9IjExIiB3aWR0aD0iNSIgaGVpZ2h0PSI4IiByeD0iMS4yIiBmaWxsPSIjMThjMjhkIi8+PGxpbmUgeDE9IjE2IiB5MT0iOCIgeDI9IjE2IiB5Mj0iMjUiIHN0cm9rZT0iI2ZmNWM3MiIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxyZWN0IHg9IjEzLjUiIHk9IjEyIiB3aWR0aD0iNSIgaGVpZ2h0PSI4IiByeD0iMS4yIiBmaWxsPSIjZmY1YzcyIi8+PGNpcmNsZSBjeD0iMjMiIGN5PSIxMCIgcj0iMy4yIiBmaWxsPSIjZmZkMTY2IiBzdHJva2U9IiMwZjE3MjMiIHN0cm9rZS13aWR0aD0iMS4yIi8+PHBhdGggZD0iTTYgMjUuNUgyNiIgc3Ryb2tlPSIjMzhiZGY4IiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtZGFzaGFycmF5PSIyIDIiLz48L3N2Zz4=", sizes: "any", type: "image/svg+xml", purpose: "any" }
+      ]
+    };
+    const blob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.getElementById("pwa-manifest");
+    if (link) link.href = url;
+  } catch (e) {}
+})();
 
 initChart();
 loadMarket();
