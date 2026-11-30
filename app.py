@@ -625,9 +625,10 @@ def trade_plan(a):
 
 def build_ls_plan_lines(p5):
     """
-    5m trade_plan() logic:
-    - Where 5m plan targets LONG (BULLISH + nearest support), returns long_line.
-    - Where 5m plan targets SHORT (BEARISH + nearest resistance), returns short_line.
+    5m L/S plan lines:
+    - Uses 5m trade_plan() when LONG / LONG WATCH or SHORT / SHORT WATCH is active.
+    - Also provides fallback nearest 5m support/resistance lines if 5m plan is WAIT,
+      so LONG and SHORT plan lines remain visible on the chart.
     """
     long_line = None
     short_line = None
@@ -638,7 +639,7 @@ def build_ls_plan_lines(p5):
         price = plan.get("plan_price")
         if price is None and plan.get("entry"):
             price = float(sum(plan["entry"]) / 2.0)
-        if price is not None:
+        if price is not None and np.isfinite(float(price)):
             if "LONG" in side:
                 long_line = {
                     "price": float(price),
@@ -654,6 +655,30 @@ def build_ls_plan_lines(p5):
                     "status": plan.get("status"),
                     "source": "5m",
                     "label": "SHORT PLAN (5m)",
+                }
+
+        if long_line is None and p5.get("supports"):
+            sup = p5["supports"][0]
+            s_mid = float(sup.get("mid", 0.0))
+            if s_mid > 0:
+                long_line = {
+                    "price": s_mid,
+                    "entry": [float(sup.get("low", s_mid)), float(sup.get("high", s_mid))],
+                    "status": "5m SUPPORT LEVEL",
+                    "source": "5m",
+                    "label": "LONG ZONE (5m)",
+                }
+
+        if short_line is None and p5.get("resistances"):
+            res = p5["resistances"][0]
+            r_mid = float(res.get("mid", 0.0))
+            if r_mid > 0:
+                short_line = {
+                    "price": r_mid,
+                    "entry": [float(res.get("low", r_mid)), float(res.get("high", r_mid))],
+                    "status": "5m RESISTANCE LEVEL",
+                    "source": "5m",
+                    "label": "SHORT ZONE (5m)",
                 }
 
     return {"long": long_line, "short": short_line}
@@ -1729,8 +1754,8 @@ function renderAll(d) {
   if (p.sl) planHtml += `<div class="bear">Stop Loss: ${fmt(p.sl)}</div>`;
   if (p.tps && p.tps.length) planHtml += `<div class="bull">Targets: ${p.tps.slice(0,3).map(fmt).join(' / ')}</div>`;
   if (d.ls_lines) {
-    if (d.ls_lines.long) planHtml += `<div class="bull">Planned LONG Line: <b>${fmt(d.ls_lines.long.price)}</b> (${d.ls_lines.long.source})</div>`;
-    if (d.ls_lines.short) planHtml += `<div class="bear">Planned SHORT Line: <b>${fmt(d.ls_lines.short.price)}</b> (${d.ls_lines.short.source})</div>`;
+    if (d.ls_lines.long) planHtml += `<div class="bull">LONG Line: <b>${fmt(d.ls_lines.long.price)}</b> (${d.ls_lines.long.label})</div>`;
+    if (d.ls_lines.short) planHtml += `<div class="bear">SHORT Line: <b>${fmt(d.ls_lines.short.price)}</b> (${d.ls_lines.short.label})</div>`;
   }
   planHtml += `<div style="color:var(--muted); margin-top:4px;">${p.note}</div>`;
   document.getElementById('plan-box').innerHTML = planHtml;
